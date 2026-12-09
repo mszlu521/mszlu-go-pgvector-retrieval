@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: pgvector/pgvector@sha256:17a06c0a60bf6fb548a8493b8f6057dc830b791bbbe1f1ab706ca4b9d97c8180
+    environment:
+      POSTGRES_USER: lab_admin
+      POSTGRES_PASSWORD: local-lab-only-change-me
+      POSTGRES_DB: postgres
+    ports:
+      - "127.0.0.1:15434:5432"
+    volumes:
+      - pgvector-support-lab-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab_admin -d postgres"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+volumes:
+  pgvector-support-lab-data:

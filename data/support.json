@@ -1,0 +1,16 @@
+{
+  "name": "support-policy-synthetic-v1",
+  "documents": [
+    {"id":"refund","version":1,"owner":"public","visibility":"public","chunks":["退款政策：课程购买后十四日内可以申请退款。退款原路退回，到账时间取决于支付渠道。","超过十四日不接受普通退款申请；重复付款请提交订单号由客服核验。"]},
+    {"id":"delivery","version":1,"owner":"public","visibility":"public","chunks":["下载帮助：先确认账号已登录并有课程权限。链接过期后重新获取下载地址。"]},
+    {"id":"account-a","version":1,"owner":"tenant-a","visibility":"private","chunks":["甲租户内部：测试环境订单退款需要主管批准，处理时限两个工作日。"]},
+    {"id":"account-b","version":1,"owner":"tenant-b","visibility":"private","chunks":["乙租户内部：测试环境退款由财务在每日结算前复核，不沿用甲租户规则。"]}
+  ],
+  "queries": [
+    {"id":"refund-synonym","principal":"tenant-a","text":"买了之后多久还能把钱退回来","expected":["refund"]},
+    {"id":"delivery-help","principal":"tenant-a","text":"下载链接打不开要怎么处理","expected":["delivery"]},
+    {"id":"private-refund-a","principal":"tenant-a","text":"内部退款需要谁批准","expected":["account-a"]},
+    {"id":"private-refund-b","principal":"tenant-b","text":"内部退款由谁复核","expected":["account-b"]},
+    {"id":"no-evidence","principal":"tenant-a","text":"火星明天会下雨吗","expected":[],"expectedNoEvidence":true}
+  ]
+}
