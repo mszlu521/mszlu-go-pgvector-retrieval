@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"math"
+	"os"
 	"testing"
 )
 
@@ -44,6 +45,25 @@ func TestMetricSortingAndZeroCosine(t *testing.T) {
 	}
 }
 
+func TestEmbedderUsesLoopbackByDefaultAndHonorsExplicitURL(t *testing.T) {
+	previous, existed := os.LookupEnv("OLLAMA_URL")
+	t.Cleanup(func() {
+		if existed {
+			_ = os.Setenv("OLLAMA_URL", previous)
+		} else {
+			_ = os.Unsetenv("OLLAMA_URL")
+		}
+	})
+	_ = os.Unsetenv("OLLAMA_URL")
+	if got := NewEmbedder().BaseURL; got != "http://127.0.0.1:11434" {
+		t.Fatalf("default URL = %q", got)
+	}
+	_ = os.Setenv("OLLAMA_URL", " http://host.docker.internal:11434/ ")
+	if got := NewEmbedder().BaseURL; got != "http://host.docker.internal:11434" {
+		t.Fatalf("configured URL = %q", got)
+	}
+}
+
 func TestDatasetIsComplete(t *testing.T) {
 	d, err := loadDataset("data/support.json")
 	if err != nil {
@@ -51,5 +71,19 @@ func TestDatasetIsComplete(t *testing.T) {
 	}
 	if len(d.Documents) != 4 || len(d.Queries) != 5 {
 		t.Fatalf("got %d documents and %d queries", len(d.Documents), len(d.Queries))
+	}
+}
+
+func TestRunRejectsMissingPrincipalBeforeModelOrDatabase(t *testing.T) {
+	err := run("search", "", "", "", "refund policy", "exact", 3)
+	if err == nil || err.Error() != "-principal is required; access is never inferred from a browser" {
+		t.Fatalf("expected principal preflight error, got %v", err)
+	}
+}
+
+func TestRunRejectsUnknownCommandBeforeModelOrDatabase(t *testing.T) {
+	err := run("not-a-command", "", "", "", "", "", 0)
+	if err == nil || err.Error() != `unknown command "not-a-command"` {
+		t.Fatalf("expected unknown command error, got %v", err)
 	}
 }

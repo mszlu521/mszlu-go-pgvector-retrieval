@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -21,7 +22,11 @@ type Embedder struct {
 }
 
 func NewEmbedder() Embedder {
-	return Embedder{BaseURL: "http://127.0.0.1:11434", Client: &http.Client{Timeout: 90 * time.Second}}
+	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("OLLAMA_URL")), "/")
+	if baseURL == "" {
+		baseURL = "http://127.0.0.1:11434"
+	}
+	return Embedder{BaseURL: baseURL, Client: &http.Client{Timeout: 90 * time.Second}}
 }
 
 func (e Embedder) request(ctx context.Context, method, path string, payload any, target any) error {

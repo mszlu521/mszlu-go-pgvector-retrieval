@@ -6,7 +6,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"math"
 	"os"
+	"sort"
 	"strings"
 	"time"
 )
@@ -79,12 +81,32 @@ func main() {
 }
 
 func run(command, path, documentID, principal, question, mode string, k int) error {
+	switch command {
+	case "init", "import", "search", "evaluate", "withdraw", "indexes":
+	default:
+		return fmt.Errorf("unknown command %q", strings.TrimSpace(command))
+	}
+	if command == "search" {
+		if question == "" {
+			return errors.New("-question is required")
+		}
+		if principal == "" {
+			return errors.New("-principal is required; access is never inferred from a browser")
+		}
+	}
+	if command == "withdraw" && strings.TrimSpace(documentID) == "" {
+		return errors.New("-document is required")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	embedder := NewEmbedder()
-	digest, err := embedder.Digest(ctx)
-	if err != nil {
-		return err
+	digest := ""
+	if command == "import" || command == "search" || command == "evaluate" {
+		var err error
+		digest, err = embedder.Digest(ctx)
+		if err != nil {
+			return err
+		}
 	}
 	pool, err := Open(ctx)
 	if err != nil {
@@ -94,7 +116,7 @@ func run(command, path, documentID, principal, question, mode string, k int) err
 	switch command {
 	case "init":
 		if _, err = pool.Exec(ctx, "SELECT 1"); err == nil {
-			fmt.Printf("PostgreSQL ready; model=%s digest=%s\n", modelName, digest)
+			fmt.Println("PostgreSQL ready; migrations and pgvector access can be checked separately")
 		}
 		return err
 	case "import":
@@ -102,10 +124,12 @@ func run(command, path, documentID, principal, question, mode string, k int) err
 		if loadErr != nil {
 			return loadErr
 		}
+		found := false
 		for _, doc := range data.Documents {
 			if doc.ID != documentID && documentID != "" {
 				continue
 			}
+			found = true
 			vectors, vectorErr := vectorsFor(ctx, embedder, doc.Chunks)
 			if vectorErr != nil {
 				return vectorErr
@@ -115,14 +139,11 @@ func run(command, path, documentID, principal, question, mode string, k int) err
 			}
 			fmt.Printf("stored %s v%d chunks=%d model=%s\n", doc.ID, doc.Version, len(doc.Chunks), modelName)
 		}
+		if !found {
+			return fmt.Errorf("document %q not found in dataset", documentID)
+		}
 		return nil
 	case "search":
-		if question == "" {
-			return errors.New("-question is required")
-		}
-		if principal == "" {
-			return errors.New("-principal is required; access is never inferred from a browser")
-		}
 		vector, embedErr := embedder.Embed(ctx, question)
 		if embedErr != nil {
 			return embedErr
@@ -143,15 +164,17 @@ func run(command, path, documentID, principal, question, mode string, k int) err
 		}
 		var relevant, found, reciprocal float64
 		var noEvidence, noEvidenceReturned int
+		latencies := make([]time.Duration, 0, len(data.Queries))
 		for _, q := range data.Queries {
 			v, embedErr := embedder.Embed(ctx, q.Text)
 			if embedErr != nil {
 				return embedErr
 			}
-			hits, _, searchErr := Search(ctx, pool, q.Principal, digest, v, k, mode)
+			hits, elapsed, searchErr := Search(ctx, pool, q.Principal, digest, v, k, mode)
 			if searchErr != nil {
 				return searchErr
 			}
+			latencies = append(latencies, elapsed)
 			if q.ExpectedNoEvidence {
 				noEvidence++
 				if len(hits) > 0 {
@@ -182,7 +205,18 @@ func run(command, path, documentID, principal, question, mode string, k int) err
 			recall = found / relevant
 		}
 		mrr := reciprocal / float64(len(data.Queries)-noEvidence)
-		fmt.Printf("dataset=%s model=%s k=%d labeled=%d relevant=%g found=%g recall_at_k=%.4f mrr=%.4f no_evidence=%d false_returns=%d\n", data.Name, digest, k, len(data.Queries)-noEvidence, relevant, found, recall, mrr, noEvidence, noEvidenceReturned)
+		sort.Slice(latencies, func(i, j int) bool { return latencies[i] < latencies[j] })
+		percentile := func(p float64) time.Duration {
+			if len(latencies) == 0 {
+				return 0
+			}
+			index := int(math.Ceil(p*float64(len(latencies)))) - 1
+			if index < 0 {
+				index = 0
+			}
+			return latencies[index]
+		}
+		fmt.Printf("dataset=%s model=%s k=%d mode=%s labeled=%d relevant=%g found=%g recall_at_k=%.4f mrr=%.4f no_evidence=%d false_returns=%d sql_p50=%s sql_p95=%s\n", data.Name, digest, k, mode, len(data.Queries)-noEvidence, relevant, found, recall, mrr, noEvidence, noEvidenceReturned, percentile(0.50).Round(time.Microsecond), percentile(0.95).Round(time.Microsecond))
 		return nil
 	case "withdraw":
 		if err = Withdraw(ctx, pool, documentID); err == nil {
@@ -199,6 +233,6 @@ func run(command, path, documentID, principal, question, mode string, k int) err
 		}
 		return err
 	default:
-		return fmt.Errorf("unknown command %q", strings.TrimSpace(command))
+		panic("command validation must reject unknown commands")
 	}
 }

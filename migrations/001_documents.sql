@@ -1,13 +1,5 @@
 CREATE EXTENSION IF NOT EXISTS vector;
 
-CREATE TABLE IF NOT EXISTS course_model_contract (
-    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
-    model_name text NOT NULL,
-    model_digest text NOT NULL,
-    dimensions integer NOT NULL CHECK (dimensions = 1024),
-    updated_at timestamptz NOT NULL DEFAULT now()
-);
-
 CREATE TABLE knowledge_documents (
     document_id text NOT NULL,
     version integer NOT NULL CHECK (version > 0),
